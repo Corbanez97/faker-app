@@ -129,6 +129,10 @@ class DataGenerator:
              except AttributeError:
                 return None
 
+    def _generate_id_column(self, col_config: ColumnConfig, rows: int) -> List[int]:
+        start_value = int(col_config.min_value) if col_config.min_value is not None else 1
+        return list(range(start_value, start_value + rows))
+
     def _generate_foreign_key(self, rel: RelationshipConfig, rows: int, null_percentage: int) -> List[Any]:
         target_df = self.generated_data.get(rel.target_table)
         if target_df is None or rel.target_column not in target_df.columns:
@@ -161,6 +165,9 @@ class DataGenerator:
         
         if rel:
             return self._generate_foreign_key(rel, rows, col_config.null_percentage)
+
+        if col_config.type == 'id':
+            return self._generate_id_column(col_config, rows)
 
         values = []
         

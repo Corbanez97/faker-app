@@ -3,6 +3,7 @@ import pandas as pd
 from backend.models import SchemaConfig, TableConfig, ColumnConfig, RelationshipConfig
 from backend.generator import DataGenerator
 import io
+import zipfile
 
 # Page Configuration
 st.set_page_config(
@@ -81,7 +82,7 @@ def render_tables_tab():
             # Add Column
             with st.expander("Add Column", expanded=False):
                 c_name = st.text_input("Name", key=f"new_col_name_{table_idx}")
-                c_type = st.selectbox("Type", ["name", "email", "address", "integer", "date", "uuid", "select", "dimension"], key=f"new_col_type_{table_idx}")
+                c_type = st.selectbox("Type", ["name", "email", "address", "integer", "id", "date", "uuid", "select", "dimension"], key=f"new_col_type_{table_idx}")
                 
                 if st.button("Add Column", key=f"add_col_btn_{table_idx}"):
                     if c_name:
@@ -119,6 +120,9 @@ def display_columns_config(table: TableConfig, table_idx: int):
                 c3, c4 = st.columns(2)
                 col.min_value = c3.number_input("Min", value=col.min_value if col.min_value is not None else 0, key=f"min_{table_idx}_{col_idx}")
                 col.max_value = c4.number_input("Max", value=col.max_value if col.max_value is not None else 100, key=f"max_{table_idx}_{col_idx}")
+            
+            elif col.type == 'id':
+                col.min_value = st.number_input("Start Value", value=col.min_value if col.min_value is not None else 1, min_value=0, key=f"start_{table_idx}_{col_idx}")
             
             elif col.type == 'dimension':
                 dim_tables = list(st.session_state.dimension_tables.keys())
@@ -234,27 +238,33 @@ def render_generate_tab(locale, seed):
     if st.button("Generate Data", type="primary"):
         try:
             generator = DataGenerator(st.session_state.schema_config, locale, seed, st.session_state.dimension_tables)
-            data_map = generator.generate()
-            
+            st.session_state.generated_data = generator.generate()
             st.success("Data Generated Successfully!")
-            
-            for table_name, df in data_map.items():
-                st.subheader(f"Table: {table_name}")
-                st.dataframe(df.head())
-                
-                # CSV Download
-                csv = df.to_csv(index=False).encode('utf-8')
-                st.download_button(
-                    label=f"Download {table_name}.csv",
-                    data=csv,
-                    file_name=f"{table_name}.csv",
-                    mime='text/csv',
-                    key=f"dl_{table_name}"
-                )
-                
         except Exception as e:
             st.error(f"Error generating data: {str(e)}")
             st.exception(e)
+            
+    if 'generated_data' in st.session_state and st.session_state.generated_data:
+        # Create ZIP buffer
+        zip_buffer = io.BytesIO()
+        with zipfile.ZipFile(zip_buffer, "w") as zf:
+            for table_name, df in st.session_state.generated_data.items():
+                csv_data = df.to_csv(index=False).encode('utf-8')
+                zf.writestr(f"{table_name}.csv", csv_data)
+        
+        # Download Button for ZIP
+        st.download_button(
+            label="Download All Tables (ZIP)",
+            data=zip_buffer.getvalue(),
+            file_name="generated_data.zip",
+            mime="application/zip",
+            type="primary"
+        )
+        
+        # Display Data
+        for table_name, df in st.session_state.generated_data.items():
+            st.subheader(f"Table: {table_name}")
+            st.dataframe(df.head())
 
 if __name__ == "__main__":
     main()
