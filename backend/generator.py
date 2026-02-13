@@ -5,9 +5,10 @@ from typing import List, Dict, Any
 from .models import SchemaConfig, TableConfig, ColumnConfig, RelationshipConfig
 
 class DataGenerator:
-    def __init__(self, schema: SchemaConfig, locale: str = 'en_US', seed: int = None):
+    def __init__(self, schema: SchemaConfig, locale: str = 'en_US', seed: int = None, dimension_tables: Dict[str, pd.DataFrame] = None):
         self.schema = schema
         self.fake = Faker(locale)
+        self.dimension_tables = dimension_tables or {}
         if seed:
             Faker.seed(seed)
             random.seed(seed)
@@ -113,6 +114,15 @@ class DataGenerator:
             return self.fake.date()
         elif col_config.type == 'uuid':
             return self.fake.uuid4()
+        elif col_config.type == 'dimension':
+            if col_config.dimension_table and col_config.dimension_column:
+                df = self.dimension_tables.get(col_config.dimension_table)
+                if df is not None and col_config.dimension_column in df.columns:
+                    # Randomly sample one value
+                    return df[col_config.dimension_column].sample(n=1).iloc[0]
+                else:
+                     return None # Handle missing table/column gracefully
+            return None
         else:
              try:
                 return getattr(self.fake, col_config.type)()

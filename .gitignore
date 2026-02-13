@@ -201,3 +201,5 @@ override.tf.json
 
 # Sensitive logs or debug
 .terraform.lock.hcl
+
+data/

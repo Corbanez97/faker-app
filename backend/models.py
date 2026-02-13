@@ -11,6 +11,10 @@ class ColumnConfig(BaseModel):
     min_value: Optional[Union[int, float]] = None
     max_value: Optional[Union[int, float]] = None
     
+    # Dimension configuration
+    dimension_table: Optional[str] = None
+    dimension_column: Optional[str] = None
+    
     # General configuration
     null_percentage: int = Field(default=0, ge=0, le=100)
     is_unique: bool = False

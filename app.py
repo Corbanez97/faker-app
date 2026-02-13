@@ -15,6 +15,9 @@ st.set_page_config(
 if 'schema_config' not in st.session_state:
     st.session_state.schema_config = SchemaConfig()
 
+if 'dimension_tables' not in st.session_state:
+    st.session_state.dimension_tables = {}
+
 def main():
     st.title("🎲 Faker Data Generator")
     st.markdown("Generate complex synthetic data with relationships and distributions.")
@@ -25,7 +28,7 @@ def main():
     seed = st.sidebar.number_input("Random Seed", min_value=0, value=42, step=1)
 
     # Tabs
-    tab1, tab2, tab3 = st.tabs(["Tables & Columns", "Relationships", "Generate & Download"])
+    tab1, tab2, tab3, tab4 = st.tabs(["Tables & Columns", "Relationships", "Dimension Tables", "Generate & Download"])
 
     with tab1:
         render_tables_tab()
@@ -34,6 +37,9 @@ def main():
         render_relationships_tab()
 
     with tab3:
+        render_dimension_tab()
+
+    with tab4:
         render_generate_tab(locale, seed)
 
 def render_tables_tab():
@@ -75,7 +81,7 @@ def render_tables_tab():
             # Add Column
             with st.expander("Add Column", expanded=False):
                 c_name = st.text_input("Name", key=f"new_col_name_{table_idx}")
-                c_type = st.selectbox("Type", ["name", "email", "address", "integer", "date", "uuid", "select"], key=f"new_col_type_{table_idx}")
+                c_type = st.selectbox("Type", ["name", "email", "address", "integer", "date", "uuid", "select", "dimension"], key=f"new_col_type_{table_idx}")
                 
                 if st.button("Add Column", key=f"add_col_btn_{table_idx}"):
                     if c_name:
@@ -113,6 +119,24 @@ def display_columns_config(table: TableConfig, table_idx: int):
                 c3, c4 = st.columns(2)
                 col.min_value = c3.number_input("Min", value=col.min_value if col.min_value is not None else 0, key=f"min_{table_idx}_{col_idx}")
                 col.max_value = c4.number_input("Max", value=col.max_value if col.max_value is not None else 100, key=f"max_{table_idx}_{col_idx}")
+            
+            elif col.type == 'dimension':
+                dim_tables = list(st.session_state.dimension_tables.keys())
+                if not dim_tables:
+                    st.warning("No dimension tables uploaded. Please go to 'Dimension Tables' tab.")
+                else:
+                    c3, c4 = st.columns(2)
+                    
+                    # Select Dimension Table
+                    current_dim_table = col.dimension_table if col.dimension_table in dim_tables else dim_tables[0]
+                    col.dimension_table = c3.selectbox("Dimension Table", dim_tables, index=dim_tables.index(current_dim_table), key=f"dim_tbl_{table_idx}_{col_idx}")
+                    
+                    # Select Column from Dimension Table
+                    if col.dimension_table:
+                        df = st.session_state.dimension_tables[col.dimension_table]
+                        cols = list(df.columns)
+                        current_dim_col = col.dimension_column if col.dimension_column in cols else cols[0]
+                        col.dimension_column = c4.selectbox("Column", cols, index=cols.index(current_dim_col), key=f"dim_col_{table_idx}_{col_idx}")
 
 
 def render_relationships_tab():
@@ -172,12 +196,44 @@ def render_relationships_tab():
                     st.session_state.schema_config.relationships.pop(idx)
                     st.rerun()
 
+def render_dimension_tab():
+    st.header("Manage Dimension Tables")
+    st.markdown("Upload CSV files to use as dimension tables for sampling data.")
+
+    uploaded_files = st.file_uploader("Upload CSVs", type="csv", accept_multiple_files=True)
+    
+    if uploaded_files:
+        for uploaded_file in uploaded_files:
+            # Check if already exists to avoid re-reading every rerun if we were persisting, 
+            # but with streamlit uploader it re-uploads.
+            # We'll just read it and update session state.
+            try:
+                # Sanitize name
+                table_name = uploaded_file.name.replace(".csv", "")
+                df = pd.read_csv(uploaded_file)
+                st.session_state.dimension_tables[table_name] = df
+                st.success(f"Loaded {table_name}: {df.shape[0]} rows, {df.shape[1]} columns")
+            except Exception as e:
+                st.error(f"Error reading {uploaded_file.name}: {e}")
+
+    # Display existing dimension tables
+    if st.session_state.dimension_tables:
+        st.subheader("Loaded Tables")
+        for name, df in st.session_state.dimension_tables.items():
+            with st.expander(f"{name} ({df.shape[0]} rows)"):
+                st.dataframe(df.head())
+                if st.button(f"Remove {name}", key=f"rm_dim_{name}"):
+                    del st.session_state.dimension_tables[name]
+                    st.rerun()
+    else:
+        st.info("No dimension tables loaded.")
+
 def render_generate_tab(locale, seed):
     st.header("Generate Data")
     
     if st.button("Generate Data", type="primary"):
         try:
-            generator = DataGenerator(st.session_state.schema_config, locale, seed)
+            generator = DataGenerator(st.session_state.schema_config, locale, seed, st.session_state.dimension_tables)
             data_map = generator.generate()
             
             st.success("Data Generated Successfully!")
